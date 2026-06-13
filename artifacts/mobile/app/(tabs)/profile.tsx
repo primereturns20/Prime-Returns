@@ -4,17 +4,21 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppHeader } from '@/components/AppHeader';
 import { useAuth } from '@/context/AuthContext';
 
 export default function ProfileScreen() {
   const { userData, logout } = useAuth();
+  const insets = useSafeAreaInsets();
   const [loggingOut, setLoggingOut] = useState(false);
 
   const initials = (userData?.displayName ?? 'U')
@@ -47,8 +51,12 @@ export default function ProfileScreen() {
     { label: 'Referrals', value: String(userData?.referredCount ?? 0), color: '#22C55E' },
   ];
 
+  const bottomPad = insets.bottom + (Platform.OS === 'web' ? 0 : 90);
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <View style={{ flex: 1, backgroundColor: '#0B1120' }}>
+    <AppHeader />
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomPad }]} showsVerticalScrollIndicator={false}>
       {/* Avatar */}
       <View style={styles.avatarSection}>
         <View style={styles.avatar}>
@@ -124,6 +132,7 @@ export default function ProfileScreen() {
 
       <Text style={styles.version}>Prime Returns v1.0.0</Text>
     </ScrollView>
+    </View>
   );
 }
 

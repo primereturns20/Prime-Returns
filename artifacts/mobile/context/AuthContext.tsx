@@ -22,7 +22,7 @@ import {
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 
 import { auth, db, storage } from '@/lib/firebase';
-import { Deposit, NotificationItem, Package, UserData, Withdrawal } from '@/lib/types';
+import { Deposit, MIN_AMOUNT, NotificationItem, Package, UserData, Withdrawal } from '@/lib/types';
 
 interface AuthContextType {
   user: FirebaseUser | null;
@@ -36,8 +36,22 @@ interface AuthContextType {
   register: (email: string, password: string, name: string, referralCode?: string) => Promise<void>;
   logout: () => Promise<void>;
   buyPackage: (pkg: Package) => Promise<void>;
-  submitDeposit: (amount: number, method: string, screenshotUrl?: string, bankName?: string) => Promise<void>;
-  submitWithdrawal: (amount: number, method: string, accountNumber: string, bankName?: string) => Promise<void>;
+  investAmount: (amount: number) => Promise<void>;
+  submitDeposit: (
+    amount: number,
+    method: string,
+    screenshotUrl?: string,
+    bankName?: string,
+    senderName?: string,
+    txId?: string
+  ) => Promise<void>;
+  submitWithdrawal: (
+    amount: number,
+    method: string,
+    accountNumber: string,
+    fullName?: string,
+    bankName?: string
+  ) => Promise<void>;
   uploadScreenshot: (uri: string) => Promise<string>;
   markNotificationsRead: () => Promise<void>;
 }
@@ -69,13 +83,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const unsubscribers = useRef<Array<() => void>>([]);
 
-  // Clean up all Firestore listeners
   const cleanupListeners = useCallback(() => {
     unsubscribers.current.forEach((unsub) => unsub());
     unsubscribers.current = [];
   }, []);
 
-  // Credit daily profit — called once per day when app opens
   const creditDailyProfit = useCallback(async (uid: string, data: UserData) => {
     const today = todayString();
     if (data.lastProfitDate === today || data.investedAmount <= 0) return;
@@ -86,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const userRef = doc(db, 'users', uid);
     await updateDoc(userRef, {
       balance: data.balance + profit,
+      totalEarnings: (data.totalEarnings ?? 0) + profit,
       lastProfitDate: today,
     });
 
@@ -99,12 +112,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Set up real-time listeners for a logged-in user
   const setupListeners = useCallback((uid: string) => {
     cleanupListeners();
     const unsubs: Array<() => void> = [];
 
-    // User document
     const userRef = doc(db, 'users', uid);
     const unsubUser = onSnapshot(userRef, (snap) => {
       if (snap.exists()) {
@@ -115,14 +126,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     unsubs.push(unsubUser);
 
-    // Deposits — sort client-side (no orderBy to avoid composite index requirement)
     const depositsQ = query(collection(db, 'deposits'), where('userId', '==', uid));
     const unsubDeposits = onSnapshot(depositsQ, async (snap) => {
       const items: Deposit[] = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Deposit));
       items.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       setDeposits(items);
 
-      // Handle status changes — credit balance on approval
       for (const change of snap.docChanges()) {
         if (change.type !== 'modified') continue;
         const deposit = { id: change.doc.id, ...change.doc.data() } as Deposit;
@@ -150,14 +159,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     unsubs.push(unsubDeposits);
 
-    // Withdrawals
     const withdrawalsQ = query(collection(db, 'withdrawals'), where('userId', '==', uid));
     const unsubWithdrawals = onSnapshot(withdrawalsQ, async (snap) => {
       const items: Withdrawal[] = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Withdrawal));
       items.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       setWithdrawals(items);
 
-      // Refund on rejection
       for (const change of snap.docChanges()) {
         if (change.type !== 'modified') continue;
         const wd = { id: change.doc.id, ...change.doc.data() } as Withdrawal;
@@ -197,7 +204,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     unsubs.push(unsubWithdrawals);
 
-    // Notifications
     const notifQ = query(collection(db, 'notifications'), where('userId', '==', uid));
     const unsubNotif = onSnapshot(notifQ, (snap) => {
       const items: NotificationItem[] = snap.docs.map((d) => ({ id: d.id, ...d.data() } as NotificationItem));
@@ -206,7 +212,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     unsubs.push(unsubNotif);
 
-    // Payment info (admin-managed)
     const paymentQ = collection(db, 'paymentInfo');
     const unsubPayment = onSnapshot(paymentQ, (snap) => {
       const info: Record<string, any> = {};
@@ -218,7 +223,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     unsubscribers.current = unsubs;
   }, [cleanupListeners, creditDailyProfit]);
 
-  // Auth state observer
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -259,6 +263,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       balance: 0,
       investedAmount: 0,
       profitRate: 0.01,
+      totalEarnings: 0,
+      packageCount: 0,
       referralCode: generateReferralCode(newUser.uid),
       referredBy,
       referralEarnings: 0,
@@ -271,7 +277,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const userRef = doc(db, 'users', newUser.uid);
     await setDoc(userRef, { uid: newUser.uid, ...newUserData });
 
-    // If referred, increment referrer's referredCount
     if (referredBy) {
       const referrerRef = doc(db, 'users', referredBy);
       const referrerDoc = await getDoc(referrerRef);
@@ -309,8 +314,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       balance: userData.balance - pkg.price + cashback,
       investedAmount: userData.investedAmount + pkg.price,
       profitRate: newRate,
+      packageCount: (userData.packageCount ?? 0) + 1,
       firstPackageBought: true,
-      lastProfitDate: null, // reset so profit recalculates
+      lastProfitDate: null,
     });
 
     await addDoc(collection(db, 'notifications'), {
@@ -324,7 +330,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       createdAt: serverTimestamp(),
     });
 
-    // Credit referrer 5% on this user's FIRST package
     if (isFirst && userData.referredBy) {
       const referralBonus = Math.floor(pkg.price * 0.05);
       const referrerRef = doc(db, 'users', userData.referredBy);
@@ -347,7 +352,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const submitDeposit = async (amount: number, method: string, screenshotUrl?: string, bankName?: string) => {
+  const investAmount = async (amount: number) => {
+    if (!user || !userData) throw new Error('Not authenticated');
+    if (userData.balance < amount) throw new Error('Insufficient balance');
+    if (amount < MIN_AMOUNT) throw new Error(`Minimum investment is Rs. ${MIN_AMOUNT.toLocaleString()}`);
+
+    const userRef = doc(db, 'users', user.uid);
+    await updateDoc(userRef, {
+      balance: userData.balance - amount,
+      investedAmount: userData.investedAmount + amount,
+      lastProfitDate: null,
+    });
+
+    await addDoc(collection(db, 'notifications'), {
+      userId: user.uid,
+      title: 'Funds Invested 📈',
+      body: `Rs. ${amount.toLocaleString()} added to your investment pool at ${(userData.profitRate * 100).toFixed(0)}% daily.`,
+      type: 'invest',
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  };
+
+  const submitDeposit = async (
+    amount: number,
+    method: string,
+    screenshotUrl?: string,
+    bankName?: string,
+    senderName?: string,
+    txId?: string
+  ) => {
     if (!user) throw new Error('Not authenticated');
     await addDoc(collection(db, 'deposits'), {
       userId: user.uid,
@@ -355,6 +389,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method,
       ...(screenshotUrl ? { screenshotUrl } : {}),
       ...(bankName ? { bankName } : {}),
+      ...(senderName ? { senderName } : {}),
+      ...(txId ? { txId } : {}),
       status: 'pending',
       processed: false,
       createdAt: serverTimestamp(),
@@ -369,7 +405,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const submitWithdrawal = async (amount: number, method: string, accountNumber: string, bankName?: string) => {
+  const submitWithdrawal = async (
+    amount: number,
+    method: string,
+    accountNumber: string,
+    fullName?: string,
+    bankName?: string
+  ) => {
     if (!user || !userData) throw new Error('Not authenticated');
     if (userData.balance < amount) throw new Error('Insufficient balance');
 
@@ -381,6 +423,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       amount,
       method,
       accountNumber,
+      ...(fullName ? { fullName } : {}),
       ...(bankName ? { bankName } : {}),
       status: 'pending',
       processed: false,
@@ -416,7 +459,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user, userData, deposits, withdrawals, notifications, paymentInfo,
-      loading, login, register, logout, buyPackage,
+      loading, login, register, logout, buyPackage, investAmount,
       submitDeposit, submitWithdrawal, uploadScreenshot, markNotificationsRead,
     }}>
       {children}

@@ -5,6 +5,8 @@ export interface UserData {
   balance: number;
   investedAmount: number;
   profitRate: number;
+  totalEarnings: number;
+  packageCount: number;
   referralCode: string;
   referredBy: string | null;
   referralEarnings: number;
@@ -21,6 +23,8 @@ export interface Deposit {
   method: string;
   bankName?: string;
   screenshotUrl?: string;
+  senderName?: string;
+  txId?: string;
   status: 'pending' | 'approved' | 'rejected';
   processed?: boolean;
   createdAt: any;
@@ -32,6 +36,7 @@ export interface Withdrawal {
   amount: number;
   method: string;
   accountNumber: string;
+  fullName?: string;
   bankName?: string;
   status: 'pending' | 'approved' | 'rejected';
   processed?: boolean;
@@ -43,7 +48,7 @@ export interface NotificationItem {
   userId: string;
   title: string;
   body: string;
-  type: 'deposit' | 'withdrawal' | 'profit' | 'referral' | 'package' | 'welcome' | 'tip';
+  type: 'deposit' | 'withdrawal' | 'profit' | 'referral' | 'package' | 'welcome' | 'tip' | 'invest';
   read: boolean;
   createdAt: any;
 }
