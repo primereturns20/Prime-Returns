@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, initializeAuth, getReactNativePersistence } from 'firebase/auth';
+import { getAuth, initializeAuth } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -26,9 +26,16 @@ function initAuth() {
     if (Platform.OS === 'web') {
       return getAuth(app);
     }
-    return initializeAuth(app, {
-      persistence: getReactNativePersistence(AsyncStorage),
-    });
+    // Firebase 12 removed getReactNativePersistence from TS types but it exists at runtime.
+    // Using require() bypasses the type-check while keeping full AsyncStorage persistence.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { getReactNativePersistence } = require('firebase/auth') as {
+      // Firebase 12 removed this from TS exports; cast through any for the persistence value only
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      getReactNativePersistence: (storage: typeof AsyncStorage) => any;
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) } as any);
   } catch {
     return getAuth(app);
   }

@@ -1,0 +1,1 @@
+- [Firebase 12 React Native persistence](firebase12-react-native-persistence.md) — getReactNativePersistence removed from TS types in firebase@12; use dynamic require() workaround.
