@@ -13,9 +13,17 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const STATIC_ROOT = path.resolve(__dirname, "..", "static-build");
+// On Render the build outputs to dist/ (expo export --platform web).
+// On Replit the build outputs to static-build/ (Metro native bundles).
+const distDir = path.resolve(__dirname, "..", "dist");
+const staticBuildDir = path.resolve(__dirname, "..", "static-build");
+const STATIC_ROOT = fs.existsSync(distDir) ? distDir : staticBuildDir;
+const IS_WEB_EXPORT = STATIC_ROOT === distDir;
+
 const TEMPLATE_PATH = path.resolve(__dirname, "templates", "landing-page.html");
 const basePath = (process.env.BASE_PATH || "/").replace(/\/+$/, "");
+
+console.log(`Serving from: ${STATIC_ROOT} (${IS_WEB_EXPORT ? "web export" : "Replit native build"})`);
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -104,8 +112,45 @@ function serveStaticFile(urlPath, res) {
   res.end(content);
 }
 
-const landingPageTemplate = fs.readFileSync(TEMPLATE_PATH, "utf-8");
+const landingPageTemplate = !IS_WEB_EXPORT && fs.existsSync(TEMPLATE_PATH)
+  ? fs.readFileSync(TEMPLATE_PATH, "utf-8")
+  : null;
 const appName = getAppName();
+
+/**
+ * SPA handler for Expo web export (Render deployment).
+ * Serves static assets directly; falls back to index.html for all other routes.
+ */
+function handleWebExport(pathname, res) {
+  const safePath = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, "");
+  const filePath = path.join(STATIC_ROOT, safePath);
+
+  // Health check
+  if (pathname === "/status") {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("ok");
+    return;
+  }
+
+  // Try to serve the exact file first
+  if (fs.existsSync(filePath) && !fs.statSync(filePath).isDirectory()) {
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+    res.writeHead(200, { "content-type": contentType });
+    res.end(fs.readFileSync(filePath));
+    return;
+  }
+
+  // SPA fallback — serve index.html for all unmatched routes
+  const indexPath = path.join(STATIC_ROOT, "index.html");
+  if (fs.existsSync(indexPath)) {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(fs.readFileSync(indexPath));
+  } else {
+    res.writeHead(404);
+    res.end("Not Found");
+  }
+}
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
@@ -115,13 +160,19 @@ const server = http.createServer((req, res) => {
     pathname = pathname.slice(basePath.length) || "/";
   }
 
+  // Web export mode (Render): simple SPA serving
+  if (IS_WEB_EXPORT) {
+    return handleWebExport(pathname, res);
+  }
+
+  // Replit native bundle mode: manifest + landing page
   if (pathname === "/" || pathname === "/manifest") {
     const platform = req.headers["expo-platform"];
     if (platform === "ios" || platform === "android") {
       return serveManifest(platform, res);
     }
 
-    if (pathname === "/") {
+    if (pathname === "/" && landingPageTemplate) {
       return serveLandingPage(req, res, landingPageTemplate, appName);
     }
   }

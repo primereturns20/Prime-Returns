@@ -505,6 +505,35 @@ function updateManifests(manifests, timestamp, baseUrl, assetsByHash) {
   console.log("Manifests updated");
 }
 
+/**
+ * When running outside Replit (e.g. Render), fall back to a standard
+ * `expo export --platform web` build that produces the dist/ directory.
+ */
+function buildWebExport() {
+  const { execSync } = require("child_process");
+  console.log("Non-Replit environment detected — building Expo web export...");
+  try {
+    execSync("pnpm exec expo export --platform web", {
+      stdio: "inherit",
+      cwd: projectRoot,
+    });
+    console.log("Web export complete. Output in dist/");
+    process.exit(0);
+  } catch (err) {
+    console.error("expo export failed:", err.message);
+    process.exit(1);
+  }
+}
+
+const isReplit =
+  process.env.REPLIT_INTERNAL_APP_DOMAIN ||
+  process.env.REPLIT_DEV_DOMAIN ||
+  process.env.EXPO_PUBLIC_DOMAIN;
+
+if (!isReplit) {
+  buildWebExport();
+}
+
 async function main() {
   console.log("Building static Expo Go deployment...");
 
