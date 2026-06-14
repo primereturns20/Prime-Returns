@@ -512,10 +512,28 @@ function updateManifests(manifests, timestamp, baseUrl, assetsByHash) {
 function buildWebExport() {
   const { execSync } = require("child_process");
   console.log("Non-Replit environment detected — building Expo web export...");
+
+  // Use the local expo binary (already installed by pnpm install).
+  // Avoids any path issues with 'pnpm exec' on CI environments like Render.
+  const localExpoBin = path.join(projectRoot, "node_modules", ".bin", "expo");
+  const expoCmd = fs.existsSync(localExpoBin)
+    ? `"${localExpoBin}"`
+    : "npx --yes expo";
+
+  // Give Metro enough heap on memory-constrained CI runners.
+  const env = { ...process.env };
+  if (!env.NODE_OPTIONS) {
+    env.NODE_OPTIONS = "--max-old-space-size=450";
+  }
+
+  console.log(`Expo binary: ${expoCmd}`);
+  console.log(`NODE_OPTIONS: ${env.NODE_OPTIONS}`);
+
   try {
-    execSync("pnpm exec expo export --platform web", {
+    execSync(`${expoCmd} export --platform web`, {
       stdio: "inherit",
       cwd: projectRoot,
+      env,
     });
     console.log("Web export complete. Output in dist/");
     process.exit(0);
