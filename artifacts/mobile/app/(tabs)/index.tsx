@@ -217,27 +217,31 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* 4 Stat Cards */}
+        {/* 4 Stat Cards — explicit rows to fix scroll height on web */}
         <View style={styles.statsGrid}>
-          <View style={styles.statCard}>
-            <Ionicons name="trending-up" size={20} color="#60A5FA" />
-            <Text style={styles.statVal}>Rs. {invested.toLocaleString()}</Text>
-            <Text style={styles.statLabel}>TOTAL INVESTED</Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Ionicons name="trending-up" size={20} color="#60A5FA" />
+              <Text style={styles.statVal}>Rs. {invested.toLocaleString()}</Text>
+              <Text style={styles.statLabel}>TOTAL INVESTED</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Ionicons name="cash-outline" size={20} color="#FFD700" />
+              <Text style={[styles.statVal, { color: '#FFD700' }]}>Rs. {totalEarnings.toLocaleString()}</Text>
+              <Text style={styles.statLabel}>TOTAL EARNINGS</Text>
+            </View>
           </View>
-          <View style={styles.statCard}>
-            <Ionicons name="cash-outline" size={20} color="#FFD700" />
-            <Text style={[styles.statVal, { color: '#FFD700' }]}>Rs. {totalEarnings.toLocaleString()}</Text>
-            <Text style={styles.statLabel}>TOTAL EARNINGS</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Ionicons name="gift-outline" size={20} color="#A78BFA" />
-            <Text style={styles.statVal}>{packageCount}</Text>
-            <Text style={styles.statLabel}>ACTIVE PACKAGES</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Ionicons name="flash-outline" size={20} color="#22C55E" />
-            <Text style={[styles.statVal, { color: '#22C55E' }]}>Rs. {dailyEarn.toLocaleString()}</Text>
-            <Text style={styles.statLabel}>DAILY EARNING</Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Ionicons name="gift-outline" size={20} color="#A78BFA" />
+              <Text style={styles.statVal}>{packageCount}</Text>
+              <Text style={styles.statLabel}>ACTIVE PACKAGES</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Ionicons name="flash-outline" size={20} color="#22C55E" />
+              <Text style={[styles.statVal, { color: '#22C55E' }]}>Rs. {dailyEarn.toLocaleString()}</Text>
+              <Text style={styles.statLabel}>DAILY EARNING</Text>
+            </View>
           </View>
         </View>
 
@@ -592,9 +596,10 @@ const styles = StyleSheet.create({
   actionBtnYellow: { backgroundColor: '#FFD700' },
   actionBtnYellowText: { fontSize: 13, fontWeight: '700', color: '#0B1120' },
 
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20 },
+  statsGrid: { gap: 10, marginBottom: 20 },
+  statsRow: { flexDirection: 'row', gap: 10 },
   statCard: {
-    width: '48%', backgroundColor: '#131E35',
+    flex: 1, backgroundColor: '#131E35',
     borderRadius: 16, padding: 14, gap: 6,
     borderWidth: 1, borderColor: '#1E2D45',
   },
